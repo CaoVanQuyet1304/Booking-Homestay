@@ -1,0 +1,219 @@
+ <link rel="icon" href="../images/logo.jpg">
+ <script>
+    document.addEventListener("DOMContentLoaded", () => {
+
+        const detailEl = document.getElementById("detail");
+
+        // Show detail khi click vào card
+        document.querySelectorAll(".history-card").forEach(card => {
+            card.addEventListener("click", () => {
+                // Xóa active cũ và thêm active mới
+                document.querySelectorAll(".history-card").forEach(c => c.classList.remove(
+                    'active'));
+                card.classList.add('active');
+
+                const id = card.dataset.bookingId;
+                showDetail(id);
+            });
+        });
+
+        // Delegation cho button đánh giá / hủy / chi tiết (dùng cho các button bên trong card)
+        document.body.addEventListener("click", e => {
+            const card = e.target.closest(".history-card");
+            if (!card) return;
+            const id = card.dataset.bookingId;
+
+            // Đảm bảo click vào nút, không phải khu vực khác của card
+            if (e.target.matches(".review-btn") || e.target.matches(".detail-btn")) {
+                e.stopPropagation();
+
+                // Xóa active cũ và thêm active mới cho card được click
+                document.querySelectorAll(".history-card").forEach(c => c.classList.remove('active'));
+                card.classList.add('active');
+
+                showDetail(id);
+            }
+
+            if (e.target.matches(".cancel-btn")) {
+                e.stopPropagation();
+                cancelBooking(id);
+            }
+        });
+
+        function showDetail(id) {
+            // Tải lại chi tiết và hiển thị
+            detailEl.innerHTML =
+                `<h3><i class="fa-solid fa-spinner fa-spin"></i> Đang tải chi tiết đơn hàng #${id}...</h3>`;
+
+            fetch("get_booking_detail.php?id=" + id)
+                .then(res => res.json())
+                .then(data => {
+                    if (!data) {
+                        detailEl.innerHTML =
+                            "<p class='error-message'>⚠️ Không tìm thấy chi tiết đơn này</p>";
+                        return;
+                    }
+
+                    // Reset rating cho form review
+                    detailEl.dataset.rating = 0;
+
+                    // Cập nhật nội dung chi tiết
+                    detailEl.innerHTML = `
+                        <div class="detail-section-header">
+                            <h3>Mã đơn hàng: #${data.booking_id}</h3>
+                            <span class="status-tag detail-status ${data.status.toLowerCase().replace(' ', '-')}">${data.status}</span>
+                        </div>
+                        
+                        <div class="detail-homestay-info">
+                            <img src="/BS/FE/images/${data.homestay_img}" alt="${data.homestay_name}" class="detail-homestay-img">
+                            <div>
+                                <h4>${data.homestay_name}</h4>
+                                <p><i class="fa-solid fa-location-dot"></i> ${data.address}</p>
+                            </div>
+                        </div>
+
+                        <div class="detail-summary-info">
+                            <p><b><i class="fa-solid fa-calendar-check"></i> Check-in/out:</b> ${data.checkin_date} đến ${data.checkout_date}</p>
+                            <p><b><i class="fa-solid fa-users"></i> Số khách:</b> ${data.guests}</p>
+                            <p><b><i class="fa-solid fa-user"></i> Khách hàng:</b> ${data.customer_name} (${data.customer_email})</p>
+                            <p><b><i class="fa-solid fa-phone"></i> SĐT:</b> ${data.customer_phone}</p>
+                            <p><b><i class="fa-solid fa-credit-card"></i> PTTT:</b> ${data.payment_method.toUpperCase()}</p>
+                            <p class="final-price"><b><i class="fa-solid fa-money-bill-wave"></i> TỔNG TIỀN:</b> <span>${parseInt(data.total_price).toLocaleString("vi-VN")} đ</span></p>
+                        </div>
+
+                        ${(data.status === 'Đã xác nhận' || data.status === 'Đã thanh toán') ? `
+                        <div class="detail-review-form">
+                            <h4>⭐ Đánh giá của bạn:</h4>
+                            <div class="rating">
+                                <i class="fa fa-star" data-value="1"></i>
+                                <i class="fa fa-star" data-value="2"></i>
+                                <i class="fa fa-star" data-value="3"></i>
+                                <i class="fa fa-star" data-value="4"></i>
+                                <i class="fa fa-star" data-value="5"></i>
+                            </div>
+                            <textarea id="review" placeholder="Nhập đánh giá của bạn (tối đa 500 ký tự)..."></textarea>
+                            <button id="submit-review" class="primary-btn"><i class="fa-solid fa-paper-plane"></i> Gửi đánh giá</button>
+                        </div>
+                        ` : ''}
+
+                        <div id="review-list" class="detail-reviews"><p>⏳ Đang tải đánh giá...</p></div>
+                    `;
+
+                    // Logic JS cho chọn sao
+                    detailEl.querySelectorAll(".fa-star").forEach(star => {
+                        star.addEventListener("click", () => {
+                            const value = parseInt(star.dataset.value);
+                            detailEl.querySelectorAll(".fa-star").forEach(s => s.classList
+                                .remove("active"));
+                            for (let i = 0; i < value; i++) {
+                                detailEl.querySelectorAll(".fa-star")[i].classList.add(
+                                    "active");
+                            }
+                            detailEl.dataset.rating = value;
+                        });
+                    });
+
+                    // Logic JS Gửi review
+                    if (document.getElementById("submit-review")) {
+                        document.getElementById("submit-review").addEventListener("click", () => {
+                            const rating = detailEl.dataset.rating || 0;
+                            const review = document.getElementById("review").value.trim();
+                            if (rating == 0 && !review) {
+                                alert("⚠️ Vui lòng nhập đánh giá hoặc chọn sao!");
+                                return;
+                            }
+
+                            fetch("get_review.php", {
+
+                                    method: "POST",
+                                    headers: {
+                                        "Content-Type": "application/x-www-form-urlencoded"
+                                    },
+                                    body: "booking_id=" + id + "&rating=" + rating +
+                                        "&review=" + encodeURIComponent(review),
+                                    credentials: "include" // ⚠️ BẮT BUỘC để PHP nhận được session đăng nhập
+                                })
+                                .then(res => res.text())
+                                .then(resp => {
+                                    if (resp === "success") {
+                                        alert("✅ Đã gửi đánh giá!");
+                                        loadReviews(data.homestay_id);
+                                        document.getElementById("review").value = '';
+                                        detailEl.dataset.rating = 0;
+                                        detailEl.querySelectorAll(".fa-star").forEach(s => s
+                                            .classList.remove("active"));
+                                    } else if (resp === "not_logged_in") {
+                                        alert("⚠️ Bạn cần đăng nhập trước khi gửi đánh giá!");
+                                    } else {
+                                        alert("❌ Gửi đánh giá thất bại!");
+                                    }
+                                });
+
+                        });
+                    }
+
+
+                    loadReviews(id);
+
+                })
+                .catch(err => {
+                    console.error(err);
+                    detailEl.innerHTML = "<p class='error-message'>⚠️ Lỗi khi tải chi tiết đơn.</p>";
+                });
+        }
+
+        // Giữ nguyên Logic JS: loadReviews
+        function loadReviews(booking_id) {
+            fetch("get_reviews.php?booking_id=" + booking_id)
+                .then(res => res.json())
+                .then(reviews => {
+                    const reviewList = document.getElementById("review-list");
+                    if (!reviewList) return; // Kiểm tra element có tồn tại không
+
+                    reviewList.innerHTML = "<h4>💬 Các đánh giá liên quan:</h4>";
+                    if (!reviews || reviews.length === 0) {
+                        reviewList.innerHTML += "<p>⚠️ Chưa có đánh giá nào cho homestay này.</p>";
+                        return;
+                    }
+
+                    reviews.forEach(r => {
+                        reviewList.innerHTML += `
+                <div class="review-item-display">
+                    <p class="review-meta"><b>${r.customer_name}</b> 
+                        <span class="rating-display">${"★".repeat(r.rating)}${"☆".repeat(5-r.rating)}</span>
+                        <span class="review-date">(${r.created_at})</span>
+                    </p>
+                    <p class="review-content">${r.review}</p>
+                </div>
+            `;
+                    });
+                })
+                .catch(err => console.error(err));
+        }
+
+        // Giữ nguyên Logic JS: cancelBooking
+        function cancelBooking(id) {
+            if (!confirm("Bạn có chắc chắn muốn hủy đặt phòng này không? Hành động này không thể hoàn tác."))
+                return;
+
+            fetch("cancel_booking.php", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded"
+                    },
+                    body: "id=" + id
+                })
+                .then(res => res.text())
+                .then(data => {
+                    if (data === "success") {
+                        alert("❌ Đã hủy đặt phòng! Vui lòng làm mới trang để xem trạng thái mới nhất.");
+                        location.reload();
+                    } else {
+                        alert("⚠️ Hủy thất bại! Đơn hàng đã được xử lý hoặc không hợp lệ.");
+                    }
+                })
+                .catch(err => console.error(err));
+        }
+
+    });
+    </script>
